@@ -1,4 +1,6 @@
+#!/usr/bin/env pwsh
 # Builds and installs the DEV app (com.uptic.app.dev) from this folder's android/.
+# Runs on Windows and macOS (PowerShell 7; on a Mac: `pwsh ./build-dev.ps1`).
 #
 # android/ here is only ever the dev variant, so Gradle keeps its cache between builds:
 # no --clean, and nothing is uninstalled (that would wipe the app's data). Prebuild runs
@@ -7,9 +9,10 @@
 param([switch]$NoInstall)
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'build-common.ps1')
 $root = $PSScriptRoot
-$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
-$phone = '192.168.1.146:5555'
+$android = Join-Path $root 'android'
+$sdk = Get-AndroidSdk
 
 Set-Location $root
 [Environment]::CurrentDirectory = $root
@@ -18,27 +21,17 @@ Write-Host '=== Prebuild (dev) ===' -ForegroundColor Yellow
 $env:APP_VARIANT = 'development'
 npx expo prebuild --platform android --no-install
 if ($LASTEXITCODE -ne 0) { throw 'Prebuild failed' }
-Set-Content "$root\android\local.properties" "sdk.dir=C\:\\Users\\anton\\AppData\\Local\\Android\\Sdk"
+Write-LocalProperties $android $sdk
 # The project-root debug.keystore is the one registered in Firebase (Google Sign-In).
-Copy-Item "$root\debug.keystore" "$root\android\app\debug.keystore" -Force
+Copy-Item (Join-Path $root 'debug.keystore') (Join-Path $android 'app/debug.keystore') -Force
 
 Write-Host '=== Gradle assembleDebug ===' -ForegroundColor Yellow
-Push-Location "$root\android"
-try { .\gradlew assembleDebug "-PreactNativeArchitectures=arm64-v8a" --console=plain }
-finally { Pop-Location }
-if ($LASTEXITCODE -ne 0) { throw 'Gradle build failed' }
+Invoke-Gradle $android 'assembleDebug'
 
-$apk = "$root\android\app\build\outputs\apk\debug\app-debug.apk"
-$aapt = "$env:LOCALAPPDATA\Android\Sdk\build-tools\35.0.0\aapt2.exe"
-$pkg = & $aapt dump packagename $apk
-if ($pkg -ne 'com.uptic.app.dev') { throw "Wrong package $pkg, expected com.uptic.app.dev" }
-Copy-Item $apk "$root\app-dev.apk" -Force
-$env:APP_VARIANT = ''
+$apk = Join-Path $android 'app/build/outputs/apk/debug/app-debug.apk'
+Assert-ApkPackage $sdk $apk 'com.uptic.app.dev'
+Copy-Item $apk (Join-Path $root 'app-dev.apk') -Force
+Remove-Item Env:APP_VARIANT -ErrorAction SilentlyContinue
 
-if (-not $NoInstall) {
-  Write-Host '=== Install on phone ===' -ForegroundColor Yellow
-  & $adb connect $phone | Out-Null
-  & $adb -s $phone install -r $apk
-  if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
-}
+if (-not $NoInstall) { Install-OnPhone $sdk $apk }
 Write-Host 'Done: com.uptic.app.dev' -ForegroundColor Green

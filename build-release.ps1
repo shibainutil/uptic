@@ -1,14 +1,17 @@
+#!/usr/bin/env pwsh
 # Builds and installs the RELEASE app (com.uptic.app) from its own folder, the git worktree
-# ..\uptic-release, so its android/ keeps a release-only Gradle cache and the dev android/
+# ../uptic-release, so its android/ keeps a release-only Gradle cache and the dev android/
 # here is never touched. It builds the latest COMMIT on master (uncommitted changes are not
 # included). Nothing is uninstalled (that would wipe the app's data).
+# Runs on Windows and macOS (PowerShell 7; on a Mac: `pwsh ./build-release.ps1`).
 param([switch]$NoInstall)
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'build-common.ps1')
 $main = $PSScriptRoot
 $rel = Join-Path (Split-Path $main -Parent) 'uptic-release'
-$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
-$phone = '192.168.1.146:5555'
+$android = Join-Path $rel 'android'
+$sdk = Get-AndroidSdk
 
 # One-time setup: the worktree, a link to node_modules, and the untracked local files.
 if (-not (Test-Path $rel)) {
@@ -16,11 +19,11 @@ if (-not (Test-Path $rel)) {
   git -C $main worktree add --detach $rel master
   if ($LASTEXITCODE -ne 0) { throw 'git worktree add failed' }
 }
-if (-not (Test-Path "$rel\node_modules")) {
-  cmd /c mklink /J "$rel\node_modules" "$main\node_modules" | Out-Null
+if (-not (Test-Path (Join-Path $rel 'node_modules'))) {
+  New-DirLink (Join-Path $rel 'node_modules') (Join-Path $main 'node_modules')
 }
 foreach ($f in '.env.local', 'debug.keystore', 'credentials.json') {
-  if (Test-Path "$main\$f") { Copy-Item "$main\$f" "$rel\$f" -Force }
+  if (Test-Path (Join-Path $main $f)) { Copy-Item (Join-Path $main $f) (Join-Path $rel $f) -Force }
 }
 
 if (git -C $main status --porcelain --untracked-files=no) {
@@ -39,29 +42,19 @@ Write-Host '=== Prebuild (release) ===' -ForegroundColor Yellow
 Remove-Item Env:APP_VARIANT -ErrorAction SilentlyContinue
 npx expo prebuild --platform android --no-install
 if ($LASTEXITCODE -ne 0) { throw 'Prebuild failed' }
-Set-Content "$rel\android\local.properties" "sdk.dir=C\:\\Users\\anton\\AppData\\Local\\Android\\Sdk"
+Write-LocalProperties $android $sdk
 # The project-root debug.keystore is the one registered in Firebase (Google Sign-In).
-Copy-Item "$rel\debug.keystore" "$rel\android\app\debug.keystore" -Force
+Copy-Item (Join-Path $rel 'debug.keystore') (Join-Path $android 'app/debug.keystore') -Force
 
 Write-Host '=== Gradle assembleRelease ===' -ForegroundColor Yellow
-Push-Location "$rel\android"
-try { .\gradlew assembleRelease "-PreactNativeArchitectures=arm64-v8a" --console=plain }
-finally { Pop-Location }
-if ($LASTEXITCODE -ne 0) { throw 'Gradle build failed' }
+Invoke-Gradle $android 'assembleRelease'
 
-$apk = "$rel\android\app\build\outputs\apk\release\app-release.apk"
-$aapt = "$env:LOCALAPPDATA\Android\Sdk\build-tools\35.0.0\aapt2.exe"
-$pkg = & $aapt dump packagename $apk
-if ($pkg -ne 'com.uptic.app') { throw "Wrong package $pkg, expected com.uptic.app" }
-Copy-Item $apk "$main\app-release.apk" -Force
+$apk = Join-Path $android 'app/build/outputs/apk/release/app-release.apk'
+Assert-ApkPackage $sdk $apk 'com.uptic.app'
+Copy-Item $apk (Join-Path $main 'app-release.apk') -Force
 
 Set-Location $main
 [Environment]::CurrentDirectory = $main
 
-if (-not $NoInstall) {
-  Write-Host '=== Install on phone ===' -ForegroundColor Yellow
-  & $adb connect $phone | Out-Null
-  & $adb -s $phone install -r $apk
-  if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
-}
+if (-not $NoInstall) { Install-OnPhone $sdk $apk }
 Write-Host 'Done: com.uptic.app' -ForegroundColor Green
