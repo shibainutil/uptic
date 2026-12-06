@@ -70,6 +70,7 @@ function RootNavigator() {
       <Stack.Screen name="projects/[id]" options={{ presentation: 'card' }} />
       <Stack.Screen name="projects/edit/[id]" options={{ presentation: 'card' }} />
       <Stack.Screen name="projects/milestone/[id]" options={{ presentation: 'card' }} />
+      <Stack.Screen name="journal/entry/[id]" options={{ presentation: 'card' }} />
     </Stack>
   );
 }

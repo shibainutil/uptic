@@ -35,6 +35,7 @@ const TABS: Tab[] = [
   { name: 'nutrition', title: 'Nutrition', icon: 'restaurant' },
   { name: 'steps',     title: 'Steps',     icon: 'directions-walk' },
   { name: 'water',     title: 'Water',     icon: 'local-drink' },
+  { name: 'journal',   title: 'Journal',   icon: 'menu-book' },
 ];
 
 /** Hides the bottom bar while the keyboard is up, so it doesn't sit on top of the keyboard. */
