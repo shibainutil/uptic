@@ -1,32 +1,17 @@
 import { useCallback, useState } from 'react';
-import { AppState, View, Text, ScrollView, RefreshControl, StyleSheet } from 'react-native';
+import { AppState, View, Text, ScrollView, RefreshControl, StyleSheet, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { ProgressRing } from '../../src/components/ui/ProgressRing';
+import { StepsRing } from '../../src/components/steps/StepsRing';
+import { StepsHistory } from '../../src/components/steps/StepsHistory';
+import { Modal } from '../../src/components/ui/Modal';
+import { Input } from '../../src/components/ui/Input';
+import { Button } from '../../src/components/ui/Button';
 import { ActionBtn } from '../../src/components/habits/ActionBtn';
 import { colors, spacing, font, radius } from '../../src/theme';
 import { readActivity, useHealthStatus, type DayActivity } from '../../src/lib/healthConnect';
 import { useAuth } from '../../src/context/AuthContext';
-import { useStepDays } from '../../src/store/stepsStore';
+import { useStepDays, useStepGoal, saveStepGoal } from '../../src/store/stepsStore';
 import { localDate } from '../../src/store/waterStore';
-
-const STEP_GOAL = 10000;
-const DAYS = 7;
-
-function dayLabel(date: string, i: number) {
-  if (i === 0) return 'Today';
-  if (i === 1) return 'Yesterday';
-  const [y, m, d] = date.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
-}
-
-/** The last DAYS local dates, newest first. */
-function lastDates(): string[] {
-  const d = new Date();
-  return Array.from({ length: DAYS }, (_, i) => {
-    const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() - i);
-    return localDate(x);
-  });
-}
 
 /**
  * Steps from the Garmin watch. Prefers what the Uptic Steps watch app sends from the
@@ -37,17 +22,21 @@ export default function StepsScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const { status, connect } = useHealthStatus();
-  const dates = lastDates();
-  const { days: watchDays } = useStepDays(user?.uid, dates[dates.length - 1]);
+  const goal = useStepGoal(user?.uid);
+  const [goalOpen, setGoalOpen] = useState(false);
+  const [goalText, setGoalText] = useState('');
+  const { width } = useWindowDimensions();
+  const todayDate = localDate();
+  const { days: watchDays } = useStepDays(user?.uid, todayDate);
   const fromWatch = watchDays.length > 0;
-  const [hcDays, setDays] = useState<DayActivity[] | null>(null);
+  const [hcToday, setHcToday] = useState<DayActivity | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      setDays(await readActivity(DAYS));
+      setHcToday((await readActivity(1))[0] ?? null);
     } catch {
-      setDays([]);
+      setHcToday(null);
     }
   }, []);
 
@@ -61,12 +50,10 @@ export default function StepsScreen() {
     return () => sub.remove();
   }, [status, load, fromWatch]));
 
-  const days: DayActivity[] | null = fromWatch
-    ? dates.map((date) => {
-      const w = watchDays.find((d) => d.date === date);
-      return { date, steps: w?.steps ?? 0, distanceKm: (w?.metres ?? 0) / 1000, activeKcal: w?.kcal ?? 0 };
-    })
-    : hcDays;
+  const w = watchDays.find((d) => d.date === todayDate);
+  const today: DayActivity | null = fromWatch
+    ? { date: todayDate, steps: w?.steps ?? 0, distanceKm: (w?.metres ?? 0) / 1000, activeKcal: w?.kcal ?? 0, activeMin: (w?.moderateMin ?? 0) + (w?.vigorousMin ?? 0) }
+    : hcToday;
 
   if (!fromWatch && status === null) return <View style={styles.container} />;
 
@@ -88,8 +75,19 @@ export default function StepsScreen() {
     );
   }
 
-  const today = days?.[0];
-  const max = Math.max(STEP_GOAL, ...(days ?? []).map((d) => d.steps));
+  const todaySteps = today?.steps ?? 0;
+  const ringSize = Math.floor((width - spacing.lg * 2 - spacing.md) / 2);
+
+  function openGoal() {
+    setGoalText(String(goal));
+    setGoalOpen(true);
+  }
+  function submitGoal() {
+    const n = Math.round(Number(goalText.replace(/[^\d]/g, '')));
+    if (!(n >= 100) || !user) return;
+    saveStepGoal(user.uid, n).catch(() => {});
+    setGoalOpen(false);
+  }
 
   return (
     <ScrollView
@@ -105,45 +103,43 @@ export default function StepsScreen() {
       }
     >
       <View style={styles.hero}>
-        <ProgressRing rate={Math.min(1, (today?.steps ?? 0) / STEP_GOAL)} label={(today?.steps ?? 0).toLocaleString()} size={180} />
-        <Text style={styles.goal}>of {STEP_GOAL.toLocaleString()} steps today</Text>
-        <View style={styles.stats}>
-          <Stat label="Distance" value={today ? `${today.distanceKm.toFixed(2)} km` : '—'} />
-          <Stat label={fromWatch ? 'Calories' : 'Active calories'} value={today ? `${Math.round(today.activeKcal)} kcal` : '—'} />
+        <StepsRing steps={todaySteps} goal={goal} size={ringSize} strokeWidth={8} onGoalPress={openGoal} />
+        <View style={[styles.stats, { height: ringSize }]}>
+          <Stat emoji="📏" label="Distance" value={today ? `${today.distanceKm.toFixed(2)} km` : '—'} />
+          <Stat
+            emoji="🔥"
+            label={fromWatch ? 'Total calories' : 'Active calories'}
+            value={today ? `${Math.round(today.activeKcal).toLocaleString()} kcal` : '—'}
+          />
+          <Stat emoji="⏱️" label="Active minutes" value={fromWatch && today ? `${today.activeMin ?? 0} min` : '—'} />
         </View>
-      </View>
-
-      <Text style={styles.sectionLabel}>Last {DAYS} days</Text>
-      <View style={styles.card}>
-        {(days ?? []).map((d, i) => (
-          <View key={d.date} style={styles.dayRow}>
-            <Text style={styles.dayLabel}>{dayLabel(d.date, i)}</Text>
-            <View style={styles.barTrack}>
-              <View
-                style={[
-                  styles.bar,
-                  { width: `${(d.steps / max) * 100}%`, backgroundColor: d.steps >= STEP_GOAL ? colors.success : colors.accent },
-                ]}
-              />
-            </View>
-            <Text style={styles.dayValue}>{d.steps.toLocaleString()}</Text>
-          </View>
-        ))}
       </View>
       <Text style={styles.hint}>
         {fromWatch
-          ? 'Straight from your watch, updated every 5 minutes by the Uptic Steps watch app.'
-          : 'Pull down to refresh. New steps show up after your watch syncs with Garmin Connect.'}
+          ? "Tap the goal to change it. Distance is the watch's estimate from steps and stride length. Calories are everything burned today (resting + activity). Active minutes are the watch's moderate + vigorous activity minutes."
+          : "Tap the goal to change it. Distance is Garmin Connect's. Calories are activity only, without resting calories. Active minutes need the Uptic Steps watch app."}
       </Text>
+
+      <StepsHistory uid={user?.uid} goal={goal} healthStatus={status} />
+
+      <Modal title="Daily step goal" visible={goalOpen} onClose={() => setGoalOpen(false)}>
+        <View style={styles.modalBody}>
+          <Input label="Steps per day" value={goalText} onChangeText={setGoalText} keyboardType="number-pad" autoFocus />
+          <Button label="Save" variant="primary" onPress={submitGoal} />
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ emoji, label, value }: { emoji: string; label: string; value: string }) {
   return (
     <View style={styles.stat}>
-      <Text style={styles.statValue}>{value}</Text>
-      <Text style={styles.statLabel}>{label}</Text>
+      <Text style={styles.statEmoji}>{emoji}</Text>
+      <View style={styles.statText}>
+        <Text style={styles.statValue}>{value}</Text>
+        <Text style={styles.statLabel}>{label}</Text>
+      </View>
     </View>
   );
 }
@@ -151,22 +147,18 @@ function Stat({ label, value }: { label: string; value: string }) {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.bg },
   body: { padding: spacing.lg, gap: spacing.md },
-  hero: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.md },
-  goal: { color: colors.textMuted, fontSize: font.md },
-  stats: { flexDirection: 'row', gap: spacing.xl, marginTop: spacing.sm },
-  stat: { alignItems: 'center' },
-  statValue: { color: colors.text, fontSize: font.xl, fontWeight: '700' },
-  statLabel: { color: colors.textMuted, fontSize: font.sm },
-  sectionLabel: { color: colors.textMuted, fontSize: font.sm, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.5, marginTop: spacing.md },
-  card: {
+  hero: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  stats: { flex: 1, justifyContent: 'space-between', gap: spacing.sm },
+  stat: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
     backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border,
-    padding: spacing.lg, gap: spacing.md,
+    paddingVertical: spacing.sm, paddingHorizontal: spacing.md,
   },
-  dayRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  dayLabel: { color: colors.textMuted, fontSize: font.sm, width: 92 },
-  barTrack: { flex: 1, height: 10, borderRadius: 5, backgroundColor: colors.surface2, overflow: 'hidden' },
-  bar: { height: 10, borderRadius: 5 },
-  dayValue: { color: colors.text, fontSize: font.sm, width: 56, textAlign: 'right' },
+  statEmoji: { fontSize: 22 },
+  statText: { flex: 1 },
+  modalBody: { gap: spacing.lg, paddingBottom: spacing.md },
+  statValue: { color: colors.text, fontSize: font.md, fontWeight: '700' },
+  statLabel: { color: colors.textMuted, fontSize: font.sm },
   hint: { color: colors.textDim, fontSize: font.sm, textAlign: 'center' },
   empty: { flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center', padding: spacing.xl, gap: spacing.sm },
   emptyIcon: { fontSize: 48 },

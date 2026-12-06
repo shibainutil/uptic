@@ -26,7 +26,7 @@ export function useWatchStepsSync(userId: string | null | undefined) {
           let synced: Record<string, string> = {};
           try { synced = JSON.parse((await AsyncStorage.getItem(syncedKey(userId))) ?? '{}'); } catch { synced = {}; }
           for (const d of readWatchDays()) {
-            const sig = `${d.steps}|${d.metres}|${d.kcal}`;
+            const sig = `${d.steps}|${d.metres}|${d.kcal}|${d.moderateMin}|${d.vigorousMin}`;
             if (synced[d.date] === sig) continue;
             await saveStepDay(userId, d);
             synced[d.date] = sig;

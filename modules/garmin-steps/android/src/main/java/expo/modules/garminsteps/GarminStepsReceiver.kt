@@ -11,7 +11,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /** One day's totals from the watch's own counter. */
-data class DayTotal(val date: String, val steps: Long, val metres: Long, val kcal: Long)
+data class DayTotal(val date: String, val steps: Long, val metres: Long, val kcal: Long, val moderate: Long = 0, val vigorous: Long = 0)
 
 /**
  * Receives step totals from the "Uptic Steps" Connect IQ watch app.
@@ -121,7 +121,7 @@ object GarminStepsReceiver {
 
   private const val PREFS = "uptic_garmin_steps"
 
-  /** { "v": 1, "days": [ { "d": "YYYY-MM-DD", "s": steps, "m": metres, "c": kcal } ] } */
+  /** { "v": 1, "days": [ { "d": "YYYY-MM-DD", "s": steps, "m": metres, "c": kcal, "am": moderate min, "av": vigorous min } ] } */
   private fun parse(data: List<Any?>): List<DayTotal> {
     val msg = data.firstOrNull() as? Map<*, *> ?: return emptyList()
     val list = msg["days"] as? List<*> ?: return emptyList()
@@ -134,6 +134,8 @@ object GarminStepsReceiver {
         (m["s"] as? Number)?.toLong() ?: 0,
         (m["m"] as? Number)?.toLong() ?: 0,
         (m["c"] as? Number)?.toLong() ?: 0,
+        (m["am"] as? Number)?.toLong() ?: 0,
+        (m["av"] as? Number)?.toLong() ?: 0,
       )
     }
   }
@@ -150,7 +152,7 @@ object StepStore {
     val all = JSONObject(prefs.getString("days", "{}") ?: "{}")
     val now = System.currentTimeMillis()
     for (d in days) {
-      all.put(d.date, JSONObject().put("s", d.steps).put("m", d.metres).put("c", d.kcal).put("at", now))
+      all.put(d.date, JSONObject().put("s", d.steps).put("m", d.metres).put("c", d.kcal).put("am", d.moderate).put("av", d.vigorous).put("at", now))
     }
     // Forget old days.
     val keys = all.keys().asSequence().sorted().toList()
@@ -168,7 +170,7 @@ object StepStore {
     val all = JSONObject(json(context))
     return all.keys().asSequence().map { k ->
       val o = all.getJSONObject(k)
-      DayTotal(k, o.optLong("s"), o.optLong("m"), o.optLong("c"))
+      DayTotal(k, o.optLong("s"), o.optLong("m"), o.optLong("c"), o.optLong("am"), o.optLong("av"))
     }.toList()
   }
 }

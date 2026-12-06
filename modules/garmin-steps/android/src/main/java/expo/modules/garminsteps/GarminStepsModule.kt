@@ -36,7 +36,7 @@ class GarminStepsModule : Module() {
     OnStartObserving {
       GarminStepsReceiver.onDays = { days ->
         val arr = JSONArray()
-        days.forEach { d -> arr.put(JSONObject().put("date", d.date).put("steps", d.steps).put("metres", d.metres).put("kcal", d.kcal)) }
+        days.forEach { d -> arr.put(JSONObject().put("date", d.date).put("steps", d.steps).put("metres", d.metres).put("kcal", d.kcal).put("moderate", d.moderate).put("vigorous", d.vigorous)) }
         sendEvent("onDays", mapOf("json" to arr.toString()))
       }
     }

@@ -4,7 +4,22 @@
     {
       "name": "expo",
       "runtimeExecutable": "npx",
-      "runtimeArgs": ["expo", "start"],
+      "runtimeArgs": [
+        "expo",
+        "start"
+      ],
+      "port": 8081
+    },
+    {
+      "name": "expo-dev-client",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "APP_VARIANT=development",
+        "npx",
+        "expo",
+        "start",
+        "--dev-client"
+      ],
       "port": 8081
     }
   ]

@@ -12,6 +12,8 @@ export interface WatchDay {
   steps: number;
   metres: number;
   kcal: number;   // total calories (resting + active), as the watch counts them
+  moderateMin: number;  // minutes of moderate activity, as the watch counts them
+  vigorousMin: number;  // minutes of vigorous activity
 }
 
 interface GarminStepsNative {
@@ -29,9 +31,9 @@ export const watchStepsSupported = !!Native;
 export function readWatchDays(): WatchDay[] {
   if (!Native) return [];
   try {
-    const all = JSON.parse(Native.getDays()) as Record<string, { s: number; m: number; c: number }>;
+    const all = JSON.parse(Native.getDays()) as Record<string, { s: number; m: number; c: number; am?: number; av?: number }>;
     return Object.entries(all)
-      .map(([date, v]) => ({ date, steps: v.s ?? 0, metres: v.m ?? 0, kcal: v.c ?? 0 }))
+      .map(([date, v]) => ({ date, steps: v.s ?? 0, metres: v.m ?? 0, kcal: v.c ?? 0, moderateMin: v.am ?? 0, vigorousMin: v.av ?? 0 }))
       .sort((a, b) => b.date.localeCompare(a.date));
   } catch {
     return [];

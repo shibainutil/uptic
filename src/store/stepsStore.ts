@@ -36,3 +36,26 @@ export function useStepDays(userId: string | null | undefined, fromDate: string)
 
   return { days, loaded };
 }
+
+export const DEFAULT_STEP_GOAL = 10000;
+
+function goalRef(uid: string) {
+  return doc(db, 'users', uid, 'settings', 'steps');
+}
+
+/** The daily step target, at users/{uid}/settings/steps. */
+export function useStepGoal(userId: string | null | undefined) {
+  const [goal, setGoal] = useState(DEFAULT_STEP_GOAL);
+  useEffect(() => {
+    if (!userId) return;
+    return onSnapshot(goalRef(userId), (snap) => {
+      const g = snap.data()?.goal;
+      setGoal(typeof g === 'number' && g > 0 ? g : DEFAULT_STEP_GOAL);
+    });
+  }, [userId]);
+  return goal;
+}
+
+export function saveStepGoal(uid: string, goal: number) {
+  return setDoc(goalRef(uid), { goal }, { merge: true });
+}

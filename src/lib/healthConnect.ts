@@ -122,6 +122,8 @@ export interface DayActivity {
   steps: number;
   distanceKm: number;
   activeKcal: number;
+  /** Moderate + vigorous activity minutes; only the watch app provides them. */
+  activeMin?: number;
 }
 
 function ymd(d: Date) {
@@ -250,5 +252,34 @@ export async function syncWeightToHealth(uid: string, entries: WeightEntry[]): P
   }
   if (changed.length || removed.length) {
     await AsyncStorage.setItem(syncedKey(uid), JSON.stringify(want));
+  }
+}
+
+/** Garmin Connect's daily steps and distance between two local dates (inclusive), oldest first. */
+export async function readDailyRange(fromISO: string, toISO: string): Promise<DayActivity[]> {
+  const m = await ensureInit();
+  if (!m) return [];
+  const [fy, fm, fd] = fromISO.split('-').map(Number);
+  const [ty, tm, td] = toISO.split('-').map(Number);
+  const start = new Date(fy, fm - 1, fd);
+  const end = new Date(ty, tm - 1, td + 1);
+  const req = {
+    timeRangeFilter: { operator: 'between' as const, startTime: start.toISOString(), endTime: end.toISOString() },
+    timeRangeSlicer: { period: 'DAYS' as const, length: 1 },
+    dataOriginFilter: [GARMIN_CONNECT],
+  };
+  try {
+    const [steps, dist] = await Promise.all([
+      m.aggregateGroupByPeriod({ recordType: 'Steps', ...req }),
+      m.aggregateGroupByPeriod({ recordType: 'Distance', ...req }).catch(() => []),
+    ]);
+    const km = new Map<string, number>();
+    for (const g of dist as any[]) km.set(ymd(new Date(g.startTime)), g.result?.DISTANCE?.inKilometers ?? 0);
+    return (steps as any[]).map((g) => {
+      const date = ymd(new Date(g.startTime));
+      return { date, steps: g.result?.COUNT_TOTAL ?? 0, distanceKm: km.get(date) ?? 0, activeKcal: 0 };
+    });
+  } catch {
+    return [];
   }
 }
