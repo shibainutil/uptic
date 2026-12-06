@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { AppState, DevSettings } from 'react-native';
+import { AppState, DevSettings, NativeModules } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { usePathname, useRouter } from 'expo-router';
 
@@ -11,10 +11,13 @@ const KEY = 'dev:restorePath';
 
 async function metroIsUp(): Promise<boolean> {
   try {
-    const getDevServer = require('react-native/Libraries/Core/Devtools/getDevServer').default;
+    // Metro's origin, taken from the bundle URL (replaces the deprecated getDevServer deep import).
+    const scriptURL: string | undefined = NativeModules.SourceCode?.scriptURL;
+    const origin = scriptURL?.match(/^https?:\/\/[^/]+/)?.[0];
+    if (!origin) return false;
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 2000);
-    const res = await fetch(`${getDevServer().url}status`, { signal: ctrl.signal });
+    const res = await fetch(`${origin}/status`, { signal: ctrl.signal });
     clearTimeout(t);
     return (await res.text()).includes('packager-status:running');
   } catch {
